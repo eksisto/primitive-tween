@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Primitive Tweens · Geometric Primitive Animation Generator</title>
+<meta name="description" content="Decompose an image into geometric primitives, generate assemble-and-scatter tween animations, and export embeddable web code.">
+<meta name="theme-color" content="#F0F0EB">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23F0F0EB'/%3E%3Cpath d='M3 12.5 L8 4.5 L13 12.5 Z' fill='%232445A5'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <span class="brand-marks" aria-hidden="true">
+      <svg width="14" height="14" viewBox="0 0 14 14"><path d="M2 12 L7 3 L12 12 Z" fill="#2445A5"/></svg>
+      <svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="4.6" fill="none" stroke="#1b1d1f" stroke-width="2"/></svg>
+      <svg width="14" height="14" viewBox="0 0 14 14"><rect x="2.5" y="2.5" width="9" height="9" fill="none" stroke="#82868b" stroke-width="2"/></svg>
+    </span>
+    <span class="brand-name">Primitive&nbsp;Tweens</span>
+    <span class="brand-sub" data-i18n="header.sub">Geometric Primitive Animation Generator</span>
+  </div>
+  <div class="top-right">
+    <a class="top-link" href="https://github.com/fogleman/primitive" target="_blank" rel="noreferrer" data-i18n="header.algorithm">Algorithm · fogleman/primitive ↗</a>
+    <div class="lang-switch" role="group" data-i18n-aria="lang.switch.aria">
+      <button type="button" data-lang="zh-CN">中文</button>
+      <button type="button" data-lang="en">EN</button>
+    </div>
+  </div>
+</header>
+
+<main class="layout">
+
+  <!-- ============ 控制栏 ============ -->
+  <aside class="rail">
+
+    <section class="card">
+      <h2><i>1</i><span data-i18n="sec.image">Image</span></h2>
+      <button id="btn-upload" class="upload-btn" type="button">
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 12V3M5.5 6.5 9 3l3.5 3.5M3 12v2.5h12V12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span data-i18n="upload.btn">Drop or click to upload an image</span>
+      </button>
+      <input id="file-input" type="file" accept="image/*" hidden>
+      <div class="samples-row">
+        <button id="sample-0" type="button" data-i18n="sample.greatWave">Great Wave</button>
+        <button id="sample-1" type="button" data-i18n="sample.pearl">Pearl Earring</button>
+        <button id="sample-2" type="button" data-i18n="sample.starry">Starry Night</button>
+      </div>
+      <p class="hint" data-i18n="hint.upload">Generates automatically on upload. Paste with Ctrl+V works too.</p>
+    </section>
+
+    <section class="card">
+      <h2><i>2</i><span data-i18n="sec.trace">Vectorize</span></h2>
+      <div class="row">
+        <label data-i18n="label.shapeTypes">Shape types</label>
+        <span class="hint" style="margin:0" data-i18n="hint.shapeTypes">pick at least one</span>
+      </div>
+      <div class="shape-grid">
+        <label class="check-item"><input type="checkbox" class="shape-check" value="tri"><span data-i18n="shape.tri">Triangle</span></label>
+        <label class="check-item"><input type="checkbox" class="shape-check" value="rect"><span data-i18n="shape.rect">Rectangle</span></label>
+        <label class="check-item"><input type="checkbox" class="shape-check" value="ell"><span data-i18n="shape.ell">Ellipse</span></label>
+        <label class="check-item"><input type="checkbox" class="shape-check" value="cir" checked><span data-i18n="shape.cir">Circle</span></label>
+        <label class="check-item"><input type="checkbox" class="shape-check" value="rrect"><span data-i18n="shape.rrect">Rotated rectangle</span></label>
+        <label class="check-item"><input type="checkbox" class="shape-check" value="rell"><span data-i18n="shape.rell">Rotated ellipse</span></label>
+        <label class="check-item"><input type="checkbox" class="shape-check" value="bezier"><span data-i18n="shape.bezier">Bézier curve</span></label>
+      </div>
+      <div class="row">
+        <label for="shape-count" data-i18n="label.shapeCount">Shape count</label>
+        <input type="range" id="shape-count" min="20" max="2000" step="20" value="800">
+        <output id="shape-count-val" class="mono">800</output>
+      </div>
+      <div class="row">
+        <label for="alpha" data-i18n="label.alpha">Opacity</label>
+        <input type="range" id="alpha" min="10" max="255" step="1" value="128">
+        <output id="alpha-val" class="mono">128</output>
+      </div>
+      <div class="row check">
+        <label for="alpha-auto" data-i18n="label.alphaAuto">Auto opacity (optimize per shape)</label>
+        <input type="checkbox" id="alpha-auto">
+      </div>
+      <div class="row">
+        <label for="quality" data-i18n="label.quality">Solver quality</label>
+        <select id="quality">
+          <option value="fast" data-i18n="quality.fast">Fast</option>
+          <option value="normal" selected data-i18n="quality.normal">Normal</option>
+          <option value="fine" data-i18n="quality.fine">Fine</option>
+        </select>
+      </div>
+      <div class="row">
+        <label for="compute-size" data-i18n="label.computeSize">Compute size</label>
+        <input type="range" id="compute-size" min="128" max="400" step="16" value="256">
+        <output id="compute-size-val" class="mono">256px</output>
+      </div>
+      <div class="row">
+        <label for="seed" data-i18n="label.seed">Seed</label>
+        <input type="number" id="seed" placeholder="Random" data-i18n-placeholder="seed.placeholder" min="0" max="4294967295">
+        <button id="seed-dice" class="ghost small" type="button" title="Reroll the seed and regenerate" data-i18n-title="seed.dice.title">
+          <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><path d="M1 4c3-3 9 3 12 0M1 10c3-3 9 3 12 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><i>3</i><span data-i18n="sec.anim">Animation</span></h2>
+      <p class="phase-note" data-i18n="phase.note">Assemble in → hold → contract → scatter away and vanish</p>
+      <div class="row">
+        <label for="anim-mode" data-i18n="label.animMode">Playback</label>
+        <select id="anim-mode">
+          <option value="loop" selected data-i18n="animMode.loop">Loop (with scatter-out)</option>
+          <option value="once" data-i18n="animMode.once">Play once (freeze after assembling)</option>
+        </select>
+      </div>
+      <div class="row">
+        <label for="t-move" data-i18n="label.tMove">Move duration</label>
+        <input type="range" id="t-move" min="2" max="8" step="0.5" value="5">
+        <output id="t-move-val" class="mono">5.0s</output>
+      </div>
+      <div class="row">
+        <label for="t-scale" data-i18n="label.tScale">Emerge duration</label>
+        <input type="range" id="t-scale" min="1" max="5" step="0.5" value="3">
+        <output id="t-scale-val" class="mono">3.0s</output>
+      </div>
+      <div class="row">
+        <label for="t-hold" data-i18n="label.tHold">Hold duration</label>
+        <input type="range" id="t-hold" min="0" max="6" step="0.5" value="2">
+        <output id="t-hold-val" class="mono">2.0s</output>
+      </div>
+      <div class="row">
+        <label for="view-ratio" data-i18n="label.viewRatio">Viewport ratio</label>
+        <select id="view-ratio">
+          <option value="16:9" selected data-i18n="ratio.wide">Widescreen 16:9</option>
+          <option value="4:3">4:3</option>
+          <option value="1:1">1:1</option>
+          <option value="image" data-i18n="ratio.image">Same as image</option>
+        </select>
+      </div>
+      <div class="row">
+        <label for="image-scale" data-i18n="label.imageScale">Image scale</label>
+        <input type="range" id="image-scale" min="0.4" max="1" step="0.05" value="0.75">
+        <output id="image-scale-val" class="mono">0.75</output>
+      </div>
+      <div class="row">
+        <label for="explode-dist" data-i18n="label.explodeDist">Scatter distance</label>
+        <input type="range" id="explode-dist" min="0" max="2" step="0.125" value="1">
+        <output id="explode-dist-val" class="mono">1.00</output>
+      </div>
+      <div class="row check">
+        <label for="lum-stagger" data-i18n="label.lumStagger">Luminance stagger (darks emerge first)</label>
+        <input type="checkbox" id="lum-stagger" checked>
+      </div>
+      <div class="row check">
+        <label for="gray-fade" data-i18n="label.grayFade">Fade to gray while scattering</label>
+        <input type="checkbox" id="gray-fade">
+      </div>
+      <div class="row check">
+        <label for="reseed" data-i18n="label.reseed">Reroll randomness each cycle</label>
+        <input type="checkbox" id="reseed" checked>
+      </div>
+      <div class="row">
+        <label for="bg-color" data-i18n="label.bgColor">Background</label>
+        <input type="color" id="bg-color" value="#000000">
+        <label class="inline" for="bg-transparent" data-i18n="label.bgTransparent">Transparent</label>
+        <input type="checkbox" id="bg-transparent">
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><i>4</i><span data-i18n="sec.export">Export</span></h2>
+      <button id="btn-export" class="primary big" type="button" disabled data-i18n="btn.export">Export web code</button>
+      <div class="row">
+        <label for="embed-width" data-i18n="label.embedWidth">Display width</label>
+        <select id="embed-width">
+          <option value="640">640px</option>
+          <option value="860" selected>860px</option>
+          <option value="1080">1080px</option>
+          <option value="full" data-i18n="embed.full">Fill container</option>
+        </select>
+      </div>
+      <p class="hint" data-i18n="hint.export">Export a standalone HTML file, paste-ready inline code, or JSON data.</p>
+    </section>
+
+  </aside>
+
+  <!-- ============ 舞台 ============ -->
+  <section class="stage">
+    <div class="transport">
+      <button id="btn-play" class="ghost icon" type="button" aria-label="Play" data-i18n-aria="aria.play">
+        <svg id="icon-play" width="14" height="14" viewBox="0 0 14 14"><path d="M3.5 2.2 11.5 7 3.5 11.8Z" fill="currentColor"/></svg>
+        <svg id="icon-pause" width="14" height="14" viewBox="0 0 14 14" style="display:none"><rect x="3" y="2.5" width="3" height="9" fill="currentColor"/><rect x="8" y="2.5" width="3" height="9" fill="currentColor"/></svg>
+      </button>
+      <button id="btn-replay" class="ghost icon" type="button" aria-label="Replay" data-i18n-aria="aria.replay">
+        <svg width="14" height="14" viewBox="0 0 14 14"><path d="M7 2a5 5 0 1 1-4.9 6M2 3v3.2h3.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Timeline" data-i18n-aria="aria.timeline">
+      <span id="time-readout" class="mono readout">0.0 / 15.5s</span>
+      <button id="btn-compare" class="ghost" type="button" data-i18n="btn.compare">Hold to compare</button>
+    </div>
+
+    <div id="frame-wrap" class="frame-wrap">
+      <div id="stage-frame" class="stage-frame">
+        <i class="mark tl"></i><i class="mark tr"></i><i class="mark bl"></i><i class="mark br"></i>
+        <canvas id="preview-canvas" hidden></canvas>
+        <img id="original-img" alt="Original image" data-i18n-alt="img.original" hidden>
+        <div id="empty-state" class="empty">
+          <svg width="128" height="72" viewBox="0 0 128 72" aria-hidden="true">
+            <path d="M14 58 L36 16 L58 58 Z" fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <circle cx="82" cy="28" r="15" fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <rect x="88" y="46" width="24" height="15" fill="none" stroke="currentColor" stroke-width="1.5" transform="rotate(14 100 53.5)"/>
+            <ellipse cx="44" cy="63" rx="11" ry="5" fill="none" stroke="currentColor" stroke-width="1.2"/>
+          </svg>
+          <strong data-i18n="empty.title">Drop an image to start</strong>
+          <span data-i18n="empty.sub">Drag &amp; drop, paste with Ctrl+V, or pick a sample from the panel</span>
+        </div>
+      </div>
+      <button id="btn-reset-size" class="ghost reset-size" type="button" title="Reset size" data-i18n-title="btn.resetSize" hidden>
+        <svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 5V2h3M9 2h3v3M12 9v3H9M5 12H2V9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span data-i18n="btn.resetSize">Reset size</span>
+      </button>
+    </div>
+
+    <div class="gen-row">
+      <button id="btn-generate" class="primary" type="button" data-i18n="btn.generate">Generate</button>
+      <button id="btn-stop" class="ghost" type="button" hidden data-i18n="btn.stop">Stop</button>
+      <div class="progress" role="progressbar" aria-label="Generation progress" data-i18n-aria="aria.progress"><div id="progress-fill"></div></div>
+      <span id="progress-text" class="mono readout"></span>
+    </div>
+    <div id="stat-line" class="stat-line mono"></div>
+  </section>
+
+</main>
+
+<!-- ============ 导出弹窗 ============ -->
+<div id="export-modal" class="modal" hidden>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-label="Export web code" data-i18n-aria="modal.aria">
+    <header>
+      <strong data-i18n="modal.title">Export</strong>
+      <button id="btn-modal-close" class="ghost icon" type="button" aria-label="Close" data-i18n-aria="aria.close">
+        <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+    <div class="modal-tabs">
+      <button type="button" data-tab="standalone" data-i18n="tab.standalone">Standalone HTML</button>
+      <button type="button" data-tab="snippet" data-i18n="tab.snippet">Inline embed</button>
+      <button type="button" data-tab="json" data-i18n="tab.json">JSON data</button>
+    </div>
+    <p id="export-desc" class="hint"></p>
+    <textarea id="export-code" readonly spellcheck="false"></textarea>
+    <footer>
+      <span id="export-size" class="mono readout"></span>
+      <span class="spacer"></span>
+      <button id="btn-copy" class="ghost" type="button" data-i18n="btn.copy">Copy code</button>
+      <button id="btn-download" class="primary" type="button" data-i18n="btn.download">Download file</button>
+    </footer>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="js/i18n.js"></script>
+<script src="js/primitive.js"></script>
+<script src="js/player.js"></script>
+<script src="js/samples.js"></script>
+<script src="js/exporter.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
