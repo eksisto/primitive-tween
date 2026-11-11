@@ -39,10 +39,19 @@
     return out;
   }
 
-  function scriptBody(id, data, config) {
+  function scriptBody(id, data, config, meta) {
+    meta = meta || {};
+    var d = cleanData(data);
+    var dataExpr = JSON.stringify(d);
+    var decodeLine = '';
+    if (meta.compress) { // 压缩：内联自包含的解码器（js/ptw-decode.js）
+      dataExpr = 'ptwDecode(' + JSON.stringify(PTEncode.encode(d)) + ')';
+      decodeLine = 'var ptwDecode = ' + ptwDecode.toString() + ';\n';
+    }
     return '(function () {\n' +
       '"use strict";\n' +
-      'var DATA = ' + JSON.stringify(cleanData(data)) + ';\n' +
+      decodeLine +
+      'var DATA = ' + dataExpr + ';\n' +
       'var CONFIG = ' + JSON.stringify(cleanConfig(config)) + ';\n' +
       'var createTweenPlayer = ' + global.createTweenPlayer.toString() + ';\n' +
       'createTweenPlayer(document.getElementById(' + JSON.stringify(id) + '), DATA, CONFIG);\n' +
@@ -59,7 +68,7 @@
       ? 'background:' + config.bg + ';' : '';
     return '<!-- ' + PTI18n.t('export.comment.snippet') + ' -->\n' +
       '<div id="' + id + '" style="position:relative;width:100%;max-width:' + maxW + 'px;aspect-ratio:' + aspect + ';' + bgStyle + '"></div>\n' +
-      '<script>\n' + scriptBody(id, data, config) + '\n</script>';
+      '<script>\n' + scriptBody(id, data, config, meta) + '\n</script>';
   }
 
   // 独立 HTML 文件：双击即可打开，也可放服务器用 iframe 引用
@@ -86,18 +95,19 @@
       '</head>\n' +
       '<body>\n' +
       '<div class="ptw-stage"><div class="ptw-frame" id="ptw-stage-inner"></div></div>\n' +
-      '<script>\n' + scriptBody('ptw-stage-inner', data, config) + '\n</script>\n' +
+      '<script>\n' + scriptBody('ptw-stage-inner', data, config, meta) + '\n</script>\n' +
       '</body>\n' +
       '</html>';
   }
 
-  function buildJSON(data, config) {
+  function buildJSON(data, config, meta) {
+    var d = meta && meta.compress ? PTEncode.encode(cleanData(data)) : cleanData(data);
     return JSON.stringify({
       generator: PTI18n.t('json.generator'),
       algorithm: 'fogleman/primitive (MIT) JS port',
-      data: cleanData(data),
+      data: d,
       config: cleanConfig(config)
-    }, null, 1);
+    }, null, meta && meta.compress ? undefined : 1); // 压缩时不缩进
   }
 
   function download(filename, text, mime) {

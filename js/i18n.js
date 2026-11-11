@@ -102,6 +102,8 @@
       'desc.standalone': 'Download a complete HTML file (data and player fully inlined). Open it directly, or upload it to your site and reference it with the iframe code below.',
       'desc.snippet': 'Paste this snippet right before the closing </body> tag of your page — no external files needed. Shape data and the player script are fully inlined.',
       'desc.json': 'Exports the shape and animation configuration as JSON, for building your own player or further processing.',
+      'label.compressData': 'Compress shape data (lossless, ~4× smaller)',
+      'export.compressNote': 'Shape data is compressed losslessly to about a quarter of its size. Standalone HTML and inline embed include the decoder automatically; for raw JSON load js/ptw-decode.js and call ptwDecode(json).data.',
       'export.sizeFile': 'File ≈ {size} KB',
       'export.size': '≈ {size} KB',
 
@@ -221,6 +223,8 @@
       'desc.standalone': '下载完整网页文件（数据与播放器已全部内联）。可直接双击打开，或上传到你的网站后用下面的 iframe 代码引用。',
       'desc.snippet': '把这段代码粘贴到你页面的 </body> 之前即可，无需任何外部文件。形状数据与播放脚本已全部内联。',
       'desc.json': '导出形状与动画配置数据（JSON），适合自行开发播放逻辑或二次加工。',
+      'label.compressData': '压缩形状数据（无损，约 1/4 体积）',
+      'export.compressNote': '形状数据经无损压缩至约原体积 1/4。独立 HTML 与内联嵌入已自动内置解码器；裸 JSON 需引入 js/ptw-decode.js 后调用 ptwDecode(json).data。',
       'export.sizeFile': '文件约 {size} KB',
       'export.size': '约 {size} KB',
 

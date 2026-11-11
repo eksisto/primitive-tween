@@ -628,6 +628,7 @@ html[lang="zh-CN"] .frame-wrap.dropping::after { content: "松开以载入图片
   font-weight: 600;
 }
 .modal-box .hint { margin: 10px 0; }
+.modal-box .modal-compress { margin: 12px 0 0; }
 
 #export-code {
   flex: 1;

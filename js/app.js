@@ -355,7 +355,8 @@
     return {
       embedMaxWidth: v === 'full' ? '100%' : v,
       viewAspect: viewAspect(),
-      title: 'Primitive Tween'
+      title: 'Primitive Tween',
+      compress: $('export-compress').checked
     };
   }
 
@@ -374,7 +375,7 @@
       config: config,
       standalone: function () { return PTExport.buildStandalone(data, config, exportMeta()); },
       snippet: function () { return PTExport.buildSnippet(data, config, exportMeta()); },
-      json: function () { return PTExport.buildJSON(data, config); }
+      json: function () { return PTExport.buildJSON(data, config, exportMeta()); }
     };
     return state.exportArtifacts;
   }
@@ -382,6 +383,7 @@
   function switchTab(tab) {
     var A = state.exportArtifacts;
     var desc = PTI18n.t('desc.' + tab);
+    if ($('export-compress').checked) desc += ' ' + PTI18n.t('export.compressNote');
     $('export-desc').textContent = desc;
     var text, sizeBytes;
     if (tab === 'standalone') {
@@ -605,13 +607,21 @@
 
     // 导出
     $('btn-export').addEventListener('click', openExport);
+    $('export-compress').addEventListener('change', function () {
+      if ($('export-modal').hidden) return;
+      buildArtifacts();
+      switchTab(state.exportTab || 'standalone');
+    });
     document.querySelectorAll('.modal-tabs button').forEach(function (b) {
       b.addEventListener('click', function () { switchTab(b.dataset.tab); });
     });
     $('btn-download').addEventListener('click', function () {
       var A = state.exportArtifacts;
       if (!A) return;
-      if (state.exportTab === 'json') PTExport.download('primitive-tween.json', A.json(), 'application/json');
+      if (state.exportTab === 'json') {
+        var name = 'primitive-tween' + ($('export-compress').checked ? '.min' : '') + '.json';
+        PTExport.download(name, A.json(), 'application/json');
+      }
       else PTExport.download('primitive-tween.html', A.standalone(), 'text/html');
       toast(PTI18n.t('toast.downloadStarted'));
     });
