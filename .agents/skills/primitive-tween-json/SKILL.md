@@ -1,199 +1,216 @@
 ---
 name: primitive-tween-json
-description: Use this skill when working with animation JSON exported by the Primitive Tweens generator (animations in which geometric primitive particles assemble and scatter). It applies when the user provides JSON containing `shapes`, `t`/`p`/`c`/`a` fields, and a tween animation `config` (such as `moveDur`, `explodeDist`, or `bg`), and asks to embed the animation in a webpage, create a standalone page, modify the page’s styling/colors/size/interactions, or adjust playback timing. Trigger this skill even if the user does not explicitly mention “Primitive Tweens,” as long as the JSON contains a `t`/`p`/`c`/`a` shape array and tween animation config.
+description: Use this skill whenever a task involves animation JSON from the Primitive Tweens generator — geometric-primitive particle animations that assemble, hold, shrink and scatter. It covers any request around that data: embedding it into a page, generating a standalone page, changing layout/size/colors/timing/behavior, editing, merging or converting the shape data, custom controls, multi-item sequencing, validation and debugging. Trigger on any JSON containing a `shapes` array with `t`/`p`/`c`/`a` entries and/or tween `config` fields like `moveDur`/`explodeDist`/`bg` (or compressed `enc: 1` shape data), even if the user never mentions "Primitive Tweens".
 ---
 
-# Guide to Using Primitive Tweens Animation JSON
+# Primitive Tweens animation JSON
 
-This skill explains how to handle animation JSON exported by [Primitive Tweens]: integrate it into a webpage or customize the page that hosts the animation as requested.
+The Primitive Tweens generator (this repo) decomposes an image into hundreds of semi-transparent geometric primitives that assemble into the picture, hold, shrink, and scatter, and exports animation JSON that users then want embedded, restyled, retimed, combined, or processed in arbitrary ways. This skill is the durable knowledge for such work — the format, the runtime, a decision procedure for open-ended requests, and the pitfalls. It is not a recipe for any one specific deliverable.
 
-**Core principle: The animation must be driven by the project’s `js/player.js` file and its `createTweenPlayer` factory function.**  
-It is self-contained and dependency-free, and draws with Canvas 2D. Never try to recreate the animation using CSS, `<img>`, or hand-written tweens—the five-stage timeline, perspective, staggered brightness, and other logic are all implemented in this function. Reimplementing it will produce a different result.
+**Core principle: playback must run through the project's `js/player.js` factory `createTweenPlayer` — never reimplement the animation.** The factory is fully self-contained and dependency-free (Canvas 2D), so its source can be inlined verbatim (that is exactly what the exporter does with `.toString()`). The five-stage timeline, luminance staggering, perspective depth, and per-cycle re-randomization all live inside it; a hand-rolled tween produces visibly different output. Everything else is customized through four knobs outside the animation logic: page CSS, `config`, `data`, and the instance API.
 
-## 1. JSON Structure
+## 1. Recognizing and normalizing the input
 
-The exported JSON is a wrapper object produced by `buildJSON` in `js/exporter.js`, formatted with one space of indentation:
+Three input shapes exist. Normalize to `data` + `config` before anything else:
 
-```json
-{
- "generator": "Primitive Tweens generator",
- "algorithm": "fogleman/primitive (MIT) JS port",
- "data":   { "w": 256, "h": 192, "shapes": [ ... ] },
- "config": { "mode": "loop", "moveDur": 5, "...": "see the table below" }
-}
-```
-
-You may also encounter unwrapped data containing only `{w, h, shapes}`. See Section 6 for how to handle it.
-
-### `data`
-
-| Field | Meaning |
-|---|---|
-| `w`, `h` | **Computed dimensions** (the image dimensions used during algorithm processing; the default longest edge is 256 px). These are used only to determine the image’s aspect ratio in the viewport and as the normalization baseline. |
-| `shapes` | An array of shapes with **normalized coordinates** (0–1), independent of rendering resolution. The same data can be rendered on a canvas of any size. |
-
-### `shapes[i]` — `{ t, p, c, a }`
-
-`t` is the shape type, `p` is an array of parameters (whose meaning varies by type; **its length and semantics must follow the table below**, based on `exportShapes()` in `js/primitive.js`), `c` is an integer color `[r,g,b]`, and `a` is opacity from 1 to 255.
-
-| `t` | `p` array (all values are normalized) | Drawing method |
+| Input | Looks like | Handling |
 |---|---|---|
-| `tri` | `[x1,y1, x2,y2, x3,y3]` — three vertices | Fill triangle |
-| `rect` | `[x1,y1, x2,y2]` — two diagonal points | Fill rectangle |
-| `ell` | `[cx,cy, rx,ry]` — center and radii | Fill ellipse |
-| `cir` | `[cx,cy, r]` — center and radius | Fill circle |
-| `rrect` | `[cx,cy, sx,sy, angle]` — center, side lengths, and **angle in radians** | Rotate around the center, then fill |
-| `rell` | `[cx,cy, rx,ry, angle]` — center, radii, and **angle in radians** | Fill rotated ellipse |
-| `bezier` | `[x1,y1, cx,cy, x2,y2, width]` — quadratic Bézier curve and line width (normalized by `w`) | **Stroke** a curve with round caps; not a fill |
+| Wrapped export | `{generator, algorithm, data: {w,h,shapes}, config}` | Use `data` and `config` directly. Produced by `buildJSON` in `js/exporter.js` (1-space indent). |
+| Bare data | `{w, h, shapes}` only | Treat the whole object as `data`; use player defaults for the missing `config` (§3 table). |
+| Compressed | `data` (or the bare object) has `enc: 1` plus columnar arrays `w, h, n, T, P, C, A(, X)` | Decode first with `ptwDecode` from `js/ptw-decode.js` — a self-contained, inline-able function that accepts wrapped or bare input and passes standard (uncompressed) data through unchanged, so it is safe to wrap unconditionally. Batch CLI: `tools/compress-json.js`. |
 
-Example from a small 64×48 exported image:
+**When anything about the format is uncertain, inspect the source — never guess or invent fields:**
+`js/exporter.js` (`cleanData` / `CONFIG_KEYS` — the definitive export format), `js/player.js` (config defaults, timeline constants, rendering pipeline), `js/primitive.js` (`exportShapes` — parameter semantics), `js/app.js` (backing-rectangle insertion, export metadata), `README.md` (parameter semantics). Config fields that do not exist must not be invented — e.g. there is no "aspect ratio" or "loop count" field.
 
-```json
-{ "t": "rect", "p": [0, 0, 1, 1], "c": [119, 63, 102], "a": 255 },
-{ "t": "cir",  "p": [0.125, 0.0625, 0.390625], "c": [23, 57, 147], "a": 128 }
-```
+## 2. Data semantics
 
-**Important:** When `config.bg` is a color value (not `"transparent"`), `shapes[0]` is always a backing rectangle of this form: `{t:"rect", p:[0,0,1,1], c:average image color, a:255}`. It marks the image bounds and participates in all animation stages like an ordinary particle. Do not remove or skip it. When `bg` is `"transparent"`, this rectangle is not included.
+- `w`, `h` are the solver's processing dimensions (longest edge 256 by default). They carry no layout mandate — they give the image's aspect ratio and the normalization baseline.
+- All coordinates are **normalized 0–1**, so the same data renders identically on a canvas of any size.
+- Data is plain numbers: ≈130 bytes per shape (800 shapes ≈ 100 KB), so inlining it into a page is normal.
 
-### `config` (14 fields in `CONFIG_KEYS` in `js/exporter.js`)
+### `shapes[i] = { t, p, c, a }`
 
-| Field | Type / values | Purpose (default in `player.js` when omitted) |
+`t` is the type, `p` a parameter array whose length is fixed by the type, `c` an integer `[r,g,b]`, `a` an opacity of 1–255.
+
+| `t` | `p` (all values normalized) | Drawn as |
 |---|---|---|
-| `mode` | `"loop"` \| `"once"` | `loop` runs the full five-stage cycle; `once` stops on the completed, assembled image. Default: `loop`. |
-| `moveDur` | Seconds; default 5 | Duration for each shape to return from a random offset to its original position (`Quad.easeIn`). |
-| `scaleDur` | Seconds; default 3 | Duration to scale from 0.001 to the original size (`Quad.easeOut`). |
-| `holdDur` | Seconds; default 2 | Hold duration after assembly is complete. |
-| `imageScale` | 0.4–1; default 0.75 | The image’s longest edge as a proportion of the canvas **height**. The image is centered. |
-| `explodeDist` | 0–2; default 1.0 | Emergence offset and scatter distance (× the image’s longest edge). Larger shapes are automatically attenuated. |
-| `grayFade` | Boolean; default `true` in the player | Gradually fade colors to 50% gray during scattering. |
-| `lumStagger` | Boolean; default `true` | Stagger appearance by brightness (darker shapes appear first). |
-| `reseed` | Boolean; default `true` | Generate new random values each loop, so each cycle differs. |
-| `seed` | Integer | Seed for the flight randomness; the same seed produces repeatable results. Default in the player: 7. |
-| `bg` | CSS color \| `"transparent"` | Canvas background color. Default in the player: `#000000`. |
-| `autoplay` | Boolean; default `true` | Start playing automatically after creation. |
-| `clickReplay` | Boolean; default `true` | Click the canvas to replay. |
-| `reducedMotion` | Boolean; default `true` | Respect the system’s “reduce motion” setting by displaying the completed, assembled frame as a still image. |
+| `tri` | `[x1,y1, x2,y2, x3,y3]` — three vertices | filled triangle |
+| `rect` | `[x1,y1, x2,y2]` — diagonal corners | filled rectangle |
+| `ell` | `[cx,cy, rx,ry]` | filled ellipse |
+| `cir` | `[cx,cy, r]` | filled circle |
+| `rrect` | `[cx,cy, sx,sy, angle]` — angle in **radians** | rotated filled rectangle |
+| `rell` | `[cx,cy, rx,ry, angle]` — angle in **radians** | rotated filled ellipse |
+| `bezier` | `[x1,y1, cx,cy, x2,y2, width]` — width normalized by `w` | **stroked** quadratic curve, round caps |
 
-Note: **The exported JSON does not include the canvas aspect ratio.** The generator UI’s “viewport ratio” setting (such as 16:9) affects only the exported container CSS; it is not included in `config`. Choose the container ratio during integration based on user needs. Common choices are `data.w / data.h` or `16 / 9`. The player automatically adapts the canvas dimensions through `ResizeObserver`.
+### Backing-rectangle invariant
 
-## 2. Playback Logic (`js/player.js`)
+When `config.bg` is a color (not `"transparent"`), `shapes[0]` is always `{t:"rect", p:[0,0,1,1], c:<average image color>, a:255}` (inserted by `app.js`). It marks the image bounds and participates in every animation stage like any other particle. Keep it for generator-faithful results; strip exactly this rectangle at load time (test `t === "rect"` and `p ≈ [0,0,1,1]`) only when the user explicitly wants no visible image boundary — without it, the gaps between particles show the canvas background through. With `bg: "transparent"` the rectangle is absent.
 
-`createTweenPlayer(host, data, config)`:
+## 3. Config semantics
 
-- `host` can be a `<canvas>` or any container `<div>` (the player automatically creates a canvas that fills the container and sets the container to `position:relative`). **The container must have a definite CSS size** (a width plus an `aspect-ratio`, or a height).
-- Rendering uses `devicePixelRatio` (up to 2.5) for high resolution and redraws automatically when the container is resized.
+14 fields in `CONFIG_KEYS` (`js/exporter.js`); defaults are the player's when a field is omitted:
 
-Five-stage timeline (total duration in loop mode, calculated from hard-coded constants in the code):
+| Field | Values / meaning | Default |
+|---|---|---|
+| `mode` | `"loop"` = the full cycle repeats; `"once"` = stop on the assembled picture | `loop` |
+| `moveDur` | seconds — drift from the emergence offset back home (Quad.easeIn) | 5 |
+| `scaleDur` | seconds — scale from 0.001 up to full size (Quad.easeOut) | 3 |
+| `holdDur` | seconds — hold after assembly completes | 2 |
+| `imageScale` | the image's longest edge as a fraction of canvas **height**; image centered | 0.75 |
+| `explodeDist` | emergence offset & scatter distance, × the image's longest edge; large shapes auto-attenuated; **0 is legal** | 1.0 |
+| `grayFade` | fade colors toward 50% gray while scattering | `true` |
+| `lumStagger` | stagger appearance by brightness (darker shapes first) | `true` |
+| `reseed` | re-roll flight randomness every cycle, so loops differ | `true` |
+| `seed` | integer seed; the same seed produces the same flight arrangement | 7 |
+| `bg` | CSS color or `"transparent"` (no canvas background painted) | `#000000` |
+| `autoplay` | start playing on creation | `true` |
+| `clickReplay` | clicking the canvas replays | `true` |
+| `reducedMotion` | honor the OS reduce-motion setting: static assembled frame | `true` |
+
+**The canvas aspect ratio is NOT in the config.** The generator UI's viewport-ratio setting only shapes the exported container CSS. Choosing the container's `aspect-ratio` is a presentation decision made at integration time (common choices: `data.w / data.h`, or a fixed stage ratio like `16 / 9`). The player adapts to any container size via `ResizeObserver`.
+
+Player-only keys (never exported, set at creation or runtime): `still` — draw all shapes statically at home, no animation (generation preview; `play()`/`replay()` exit it); `onProgress` — callback receiving `({t, total, frac, phase, playing})`, where `phase ∈ in | hold | contract | scatter | gap`.
+
+## 4. The player runtime
+
+`createTweenPlayer(host, data, userConfig)`:
+
+- `host` may be a `<canvas>` or any container element; the player creates a canvas that fills it and writes `position:relative` into the host's *inline* style when that inline value is empty or `static`. **The container needs a definite CSS size** (a width plus an `aspect-ratio`, or a height) — otherwise the canvas stays at the default 300×150 backing size.
+- Renders at `devicePixelRatio` (capped at 2.5) and re-renders when the container resizes.
+
+Timeline (loop mode), derived from the constants in `timeline()` in `player.js`:
 
 ```text
-inDur         = max(0.5, moveDur) + 3        // Emergence and assembly (+3s brightness stagger window)
-contractStart = inDur + max(0, holdDur)      // Contraction starts: scales to 0.5× over 1.2s; position freezes
-scatterStart  = contractStart + 1.2          // Scattering starts: over 3.8s, slight expansion first, then shrinks while scattering to 0
-total         = scatterStart + 3.8 + 0.5     // ≈15.5s with default settings; in once mode total = inDur + holdDur
+inDur         = max(0.5, moveDur) + 3        // assembly, incl. the 3s luminance-stagger window
+contractStart = inDur + holdDur              // shrink to 0.5× over 1.2s; positions frozen
+scatterStart  = contractStart + 1.2          // scatter over 3.8s (slight swell first, then shrink to 0)
+total         = scatterStart + 3.8 + 0.5     // ≈15.5s at defaults; once mode: total = inDur + holdDur, no scatter
 ```
 
-Each shape’s flight parameters—emergence offset `ox/oy`, scatter direction `dx/dy/dz`, and delays for each stage—are deterministically regenerated each cycle using `mulberry32((seed + cycle × 0x9E3779B9) >>> 0)`. Change `seed` to get a different emergence/scatter arrangement; the result remains reproducible. The z-axis uses perspective scaling (CAM=1.6, with z measured in image-long-edge units) to simulate depth. Movement amplitude and z-depth are automatically attenuated for very large shapes to prevent them from sweeping across the entire canvas.
+Flight randomness is deterministic: `mulberry32((seed + cycle × 0x9E3779B9) >>> 0)`, re-rolled each cycle when `reseed`. Per shape it derives the emergence offset, scatter direction, and per-stage delays from luminance and batch order; very large shapes get attenuated movement and z-depth so they cannot sweep the whole viewport. Depth uses perspective scaling `CAM / (CAM − z)` (CAM = 1.6, z in image-long-edge units, factor capped at 1.4, shapes near the camera fade out).
 
-The returned player instance API (for custom interactions):
+Instance API — for anything config alone cannot express:
 
 ```js
 const player = createTweenPlayer(el, DATA, CONFIG);
 player.play(); player.pause(); player.toggle(); player.replay();
-player.seek(0.5);                     // Jump to a fraction of the total duration, from 0 to 1
-player.setConfig({ bg: '#112233' });  // Change any config field at runtime (takes effect immediately)
-player.setShapes(newData);            // Replace the shape data
-player.setCompare(on, img);           // Overlay the original image for alignment comparison while pressed
+player.seek(0.5);                     // jump to a fraction of the total duration (0–1)
+player.assembledFrac();               // a representative "assembled" moment (mid-hold) as a cycle fraction; 1 in once mode
+player.setConfig({ bg: '#112233' });  // merge any subset at runtime; takes effect immediately
+player.setShapes(newData);            // replace shape data (clears caches, resizes, renders)
+player.setCompare(on, img);           // overlay the original image for comparison while pressed
 player.destroy();
-player.progress; player.playing;      // Read-only
-// config.onProgress = ({t, total, frac, phase, playing}) => {}  // phase: in|hold|contract|scatter|gap
+player.progress; player.playing;      // read-only getters
 ```
 
-## 3. Integration
+`setConfig` merges a partial object; changing `seed`/`lumStagger`/`explodeDist` regenerates flight parameters, and changing `mode`/durations clamps the clock if it now exceeds the new total. `setConfig`, `replay`, `seek`, `play`, and `pause` all fire `onProgress` **synchronously** — see §6 pitfall 3.
 
-### Standard method (matches the generator’s output)
+Behaviors worth knowing: `once` mode stops after assembly (`playing` becomes `false`, one final `onProgress`); `clickReplay` binds a click handler to the canvas; `reducedMotion` is evaluated once at creation, after which the player renders the assembled frame and never ticks.
 
-1. Read the user-provided JSON and extract `data` and `config` (for unwrapped data, use the fallback in Section 6).
-2. Take the **entire** `createTweenPlayer` function source from the project’s `js/player.js`. The function is self-contained, so you can inline it using `createTweenPlayer.toString()` or copy the function body verbatim.
-3. Assemble the page using the template below. Approximately 130 bytes per shape (about 100 KB for 800 shapes), so the data can be inlined directly.
+## 5. Working on an arbitrary request
 
-**Inline embedding** (paste before `</body>` in the user’s existing page):
+### 5.1 Classify what the request touches — four layers, smallest sufficient change
+
+| Layer | Concerns | Knobs |
+|---|---|---|
+| Presentation | where and how big the canvas sits, page colors, positioning, responsiveness | container & page CSS: sizing, `aspect-ratio`, `max-width`, background, positioning |
+| Playback | how the animation itself behaves | `config` fields (§3) |
+| Content | what is drawn | `data`/`shapes`: filter, recolor, add/remove shapes, merge datasets, strip the backing rect |
+| Runtime | behavior config cannot express | player API + `onProgress`: custom controls, progress UI, syncing with other page elements, sequencing |
+
+Pick the smallest layer that satisfies the request; layers compose (a borderless fullscreen page = content strip + presentation CSS + `imageScale` math). Prefer `config` over `data` edits — editing data changes the artwork itself. Prefer CSS over `config.bg` for purely page-level color.
+
+Illustrative mappings (not an exhaustive table — derive new ones the same way): "slower / no scatter" → `mode` + durations + `explodeDist`; "transparent canvas over my page" → `bg: "transparent"` + remove the container background; "canvas = the whole viewport" → inline `position:fixed; inset:0` on the host + contain-fit `imageScale`; "borderless" → strip the backing rect; "several JSONs in sequence" → §7.
+
+### 5.2 Authority and defaults
+
+- The JSON is authoritative for what the image looks like; the user's description expresses intent. If they conflict (says "landscape", `data.w/h` is portrait), follow the data and say so.
+- For vague aesthetic requests ("make it nicer"), start from the exported config and change minimally — by default only container CSS and `bg` for look-and-feel; keep timing unless asked. Explain each judgment call so the user can adjust precisely.
+- Fit math: the image's longest edge equals `imageScale × canvasHeight`. To contain-fit (no crop) inside a stage of size `vw × vh` with margin `m ≈ 0.96`, set `imageScale = min(vw/w, vh/h) × m × max(w,h) / vh`.
+
+### 5.3 Embedding
+
+The exporter's `buildSnippet` / `buildStandalone` (`js/exporter.js`) are the canonical embedding shapes — reproduce their output when the user wants exactly what the generator would export. Otherwise the whole contract is this skeleton, either inlined into the host page or wrapped in a full HTML document:
 
 ```html
-<div id="ptw-1" style="position:relative;width:100%;max-width:860px;aspect-ratio:16 / 9;background:#000000"></div>
+<div id="ptw-1" style="position:relative;width:100%;max-width:860px;aspect-ratio:16 / 9;"></div>
 <script>
 (function () {
 "use strict";
-var DATA = /* ← Paste the JSON's data field here, unchanged */;
-var CONFIG = /* ← Paste the JSON's config field here; values may be changed as requested */;
-var createTweenPlayer = /* ← Complete source of createTweenPlayer from the project’s js/player.js */;
+var DATA = /* data field verbatim — or ptwDecode(<compressed data>) with ptwDecode inlined */;
+var CONFIG = /* config field verbatim, unless the request says to change values */;
+var createTweenPlayer = /* full source from js/player.js, untouched */;
 createTweenPlayer(document.getElementById('ptw-1'), DATA, CONFIG);
 })();
 </script>
 ```
 
-**Standalone HTML** (can be opened by double-clicking or referenced with an iframe after uploading):
+(An exported standalone HTML also embeds the factory source, and is a valid alternative source to copy it from.)
 
-```html
-<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Primitive Tween</title>
-<style>
-html,body{height:100%}
-body{margin:0;display:flex;align-items:center;justify-content:center;background:#0d1218;}
-.ptw-stage{width:min(96vw,860px)}
-.ptw-frame{position:relative;width:100%;aspect-ratio:16 / 9;}
-.ptw-frame canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-</style>
-</head>
-<body>
-<div class="ptw-stage"><div class="ptw-frame" id="ptw-stage-inner"></div></div>
-<script>
-/* As above: define var DATA, var CONFIG, and the createTweenPlayer source, then: */
-createTweenPlayer(document.getElementById('ptw-stage-inner'), DATA, CONFIG);
-</script>
-</body>
-</html>
+### 5.4 Verify before delivering
+
+- `DATA` / `CONFIG` are valid JS object literals (valid JSON pastes as-is).
+- The player source is complete: from `function createTweenPlayer(host, data, userConfig) {` through the closing `return api; }`.
+- `aspect-ratio` is written with spaces (`16 / 9`); the container has a definite size; positioning is inline (§6 pitfall 2).
+- Compressed data was decoded; if shapes were filtered (e.g. the backing rect stripped), counts and references remain consistent.
+
+### 5.5 Odd or damaged data
+
+- Unknown `t` values are silently ignored by the player (its `switch` has no default) — validate `t` and the `p` length against §2 before trusting shape counts.
+- Clamp bad `c` values to 0–255 and `a` to 1–255; never discard a whole shape over one bad value.
+- Missing or non-positive `w`/`h`: inference from `shapes[0]` fails when the backing rect is present (`[0,0,1,1]` says nothing about w/h) — ask the user rather than guessing.
+- Empty or unparseable `shapes` → the animation cannot play; say so and ask for a re-export. Never fabricate placeholder shapes to make it look alive.
+
+## 6. Pitfalls (hold for every task)
+
+1. **A definite size is required.** Without a sized container the canvas stays 300×150 and the page reads as empty or black; the `ResizeObserver` only helps once the box has real size.
+2. **Inline positioning wins.** On creation the player writes `position:relative` into the host's *inline* style whenever that inline value is empty/`static`. A host positioned only via a stylesheet (`#stage{position:fixed;inset:0}`) gets overridden — with `inset:0` a relative box collapses to 0×0 and only a black 300×150 canvas shows. Set positioning inline before creating the player (`stage.style.position = 'fixed'`).
+3. **`onProgress` fires synchronously from mutators.** `setConfig`/`replay`/`seek`/`play`/`pause` call `emit()` inside the caller's stack. A handler that drives state transitions must update its phase-tracking variable **before** acting and defer the transition out of the emit call stack — otherwise the nested emit re-triggers the transition: infinite recursion → `RangeError` → the rAF loop dies → the canvas freezes on the last rendered frame. Pattern in §7.2.
+4. **`explodeDist: 0` is legal** (emerge and scatter in place). Merge helpers written as `x || default` silently break it — use `x != null ? x : default`.
+5. **The backing rect is the visible image border.** Stripping it is a content decision only the user should make (§2).
+6. **There is no aspect-ratio config field** — writing one does nothing; the ratio lives in the container CSS (§3).
+7. **Reduce-motion freezes automation.** The player never ticks and barely emits, so anything phase-driven needs a timer fallback (§7.4).
+8. **Device pixels vs CSS pixels.** The canvas backing store is CSS size × dpr (≤2.5); screenshots and `getBoundingClientRect` are in CSS px — convert before comparing pixel measurements.
+9. **`file://` breaks fetching.** Remote JSON and other files fail to load when a page is opened by double-click; inline the data (and `ptwDecode` if compressed) into single-file pages instead. Under a CSP that forbids inline scripts, put `DATA`, `CONFIG`, and the player source in separate `.js` files — the logic is unchanged.
+
+## 7. Patterns for tasks beyond a single static embed
+
+### 7.1 Switching content on one instance
+
+For any multi-item scenario (playlist, slideshow, data-driven variation), create the player once and mutate it — never destroy and recreate:
+
+```js
+player.setShapes(next.data);    // clears style cache & flight, resizes, renders
+player.setConfig(next.config);  // apply that item's own config (merge extras first)
+player.replay();                // restart the cycle from t = 0
 ```
 
-After generating the page, check that `DATA` and `CONFIG` are valid JavaScript object literals (valid JSON can be pasted directly); the player source is complete (from `function createTweenPlayer(host, data, userConfig) {` through its closing `return api;` and `}`); and `aspect-ratio` is written with spaces, as in `16 / 9`.
+If the container must change per item (different `data.w/h` aspect), resize it **before** `setShapes` — the internal `resize()` reads the new box synchronously. All three calls complete before the next paint, so no intermediate frame flashes.
 
-## 4. Customization
+### 7.2 Phase-driven automation with a re-entrancy guard
 
-Use the following guide to map user requests to changes. Change values as needed, but **do not modify the animation logic in `player.js`**.
+`phase === "gap"` (scatter finished, screen fully black) is the seamless cut point:
 
-| User request | What to change |
-|---|---|
-| Width, layout, centering, or margins | Container CSS (or `.ptw-stage`): `max-width`, `margin`, outer layout, and so on |
-| Aspect ratio (canvas shape) | Container `aspect-ratio` (for example, `4 / 3` or `1 / 1`); the canvas content adapts automatically |
-| Page colors or background | Outer CSS `background`; change the canvas background by setting `CONFIG.bg` to a hex color |
-| Transparent canvas that reveals the page background | Set `CONFIG.bg = "transparent"` and remove the container’s `background` |
-| Image size within the frame | `CONFIG.imageScale` (smaller values make the image smaller and leave more space around it for scattering) |
-| Scatter farther or closer | `CONFIG.explodeDist` (0–2, multiplied by the image’s longest edge) |
-| Timing (faster/slower or no scattering) | `CONFIG.moveDur / scaleDur / holdDur`; use `mode:"once"` to assemble and hold the image |
-| Make every loop identical (no new random values) | `CONFIG.reseed = false`; change `CONFIG.seed` for a different arrangement |
-| Enable/disable gray fade during scattering | `CONFIG.grayFade`; enable/disable brightness staggering with `CONFIG.lumStagger` |
-| Disable autoplay or click-to-replay | Set `CONFIG.autoplay = false` / `clickReplay = false`, then use the API to provide custom controls |
-| Pause, progress bar, or custom interactions | Use the player instance API (see Section 2); use the `onProgress` callback to drive a custom progress bar |
+```js
+var prevPhase = null, switching = false;
+cfg.onProgress = function (p) {
+  var enterGap = p.phase === "gap" && prevPhase !== "gap";
+  prevPhase = p.phase;            // ① update the marker FIRST — mutators emit synchronously
+  if (enterGap) requestAdvance(); // ② then request the transition
+};
+function requestAdvance() {
+  if (switching) return;          // ③ re-entrancy guard
+  switching = true;
+  setTimeout(function () { switching = false; advance(); }, 0); // ④ defer out of the emit call stack
+}
+```
 
-For standalone HTML or inline code, directly edit the `var DATA = …` / `var CONFIG = …` lines and the `<style>` block. In the user’s own page, change the config object passed to `createTweenPlayer` and the container CSS. Use `player.setConfig({...})` to switch settings dynamically at runtime.
+Track the index of the item that *should* play next and only start an item when it is that pending one, so prefetched later items cannot jump the queue.
 
-## 5. Dependencies and Runtime
+### 7.3 Loading items asynchronously
 
-- **No dependencies:** pure native Canvas 2D; no build process, npm, or Web Worker needed. It runs when opened directly with `file://`.
-- Space for time: the animation is computed in real time, frame by frame (not a video). It runs smoothly with 800 shapes; data size grows linearly with the number of shapes.
-- If the user’s page has a CSP restriction on inline scripts, store `DATA`, `CONFIG`, and the player source in separate `.js` files and load them separately. The logic stays the same.
+Load ahead of playback in display order — a simple cursor plus an in-flight flag, chaining item *n* → *n+1*, keeps bandwidth serial while the current item keeps playing. If the switch point arrives before the next item is ready: pause on the black frame, show a loading hint, and start it as soon as it lands. Auto-retry failed loads after a few seconds and surface the error text. When every item is known up front, inlining all data avoids the whole problem (≈100 KB per 800 shapes).
 
-## 6. Invalid JSON or Unclear Requirements
+### 7.4 Reduce-motion fallback
 
-Follow these steps in order. **Prioritize checking the project implementation; do not invent data structures or fields.**
-
-1. **Identify the wrapper format:** If the JSON has `data` and `config` keys, use them directly. If it contains only `{w,h,shapes}`, treat the entire object as `data` and use the defaults in Section 2’s table from `player.js`:
-   `mode:"loop", moveDur:5, scaleDur:3, holdDur:2, imageScale:0.75, explodeDist:1, bg:"#000000", autoplay:true, clickReplay:true, reducedMotion:true, grayFade:true, lumStagger:true, reseed:true`.
-2. **Validate `shapes`:** `t` must be one of the seven supported types. Skip unknown types directly (the `switch` statement in the player ignores them without throwing an error). Check the length of `p` against the table in Section 1. Clamp out-of-range `c` and `a` values to 0–255 and 1–255, respectively; do not discard the entire shape. If `w` or `h` is missing or not positive, and inference from `shapes[0].p` fails, ask the user for clarification rather than guessing.
-3. **If field names are uncertain**, inspect the project source: `js/exporter.js` (`cleanData` / `CONFIG_KEYS`; the definitive source for the export format), `js/player.js` (config defaults, timeline constants, rendering pipeline), `js/app.js` (how the backing rectangle is added to `shapes` and how export metadata is assembled), and `README.md` (parameter semantics). Never invent config fields that do not exist, such as “aspect ratio” or “number of loops”—the former is not in the JSON and the latter is not supported.
-4. **If the request is unclear** (for example, “make it look nicer” or “change the style”), use the exported config as the baseline and make **minimal changes**. By default, change only the container CSS and `bg` for layout, colors, or size; do not change animation timing. If a visual decision is uncertain, explain what you changed and why, so the user can adjust it precisely.
-5. **If the user’s description conflicts with the data**, treat the actual JSON as authoritative, since it determines what the image looks like. Use the user’s description as a guide to their intent. For example, if the user says “landscape” but `data.w/h` indicates portrait, explain that and integrate it using the portrait ratio.
-6. **If `shapes` is empty or the JSON cannot be parsed**, the animation cannot play. Explain this to the user and ask them to export it again from the generator. Do not insert placeholder shapes to make it appear to work.
+With the OS reduce-motion setting active, the player renders one static assembled frame and never ticks, so phase-based switching never fires. After starting each item, check `player.playing` after ~1 second; if it is still `false`, advance to the next item on a `setTimeout` (a few seconds per still item).
